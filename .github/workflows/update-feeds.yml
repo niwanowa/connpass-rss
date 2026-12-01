@@ -1,0 +1,102 @@
+name: Update feeds
+
+on:
+  schedule:
+    # 3 時間ごと (UTC)。毎時 0 分の混雑を避けて 17 分に実行。
+    # 1 回あたり最大 3 リクエスト × 8 回 = 最大 24 リクエスト/日 (無料プランの上限は 100/日)
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+# 実行を直列化する (同時実行で 12 秒/リクエストの制限を破らない・state の push が競合しない)
+concurrency:
+  group: update-feeds
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # data ブランチへ state.json を push するため
+    outputs:
+      result: ${{ steps.generate.outputs.result }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Check out state (data branch)
+        run: |
+          set -euo pipefail
+          # ls-remote --exit-code: 0 = あり, 2 = ブランチなし, それ以外 = エラー
+          # ネットワークエラー等を「ブランチなし」と誤認して空の状態から作り直さないよう区別する
+          set +e
+          git ls-remote --exit-code --heads origin data > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch --depth=1 origin data
+            git worktree add -B data state-branch FETCH_HEAD
+          elif [ "$rc" -eq 2 ]; then
+            echo "data branch does not exist yet; starting with an empty state"
+            git worktree add --orphan -b data state-branch
+          else
+            echo "::error::failed to query the data branch (git exit code $rc)"
+            exit 1
+          fi
+
+      - name: Generate feeds
+        id: generate
+        env:
+          # キーはこのステップにだけ渡す。スクリプトはキーを出力しない。
+          CONNPASS_API_KEY: ${{ secrets.CONNPASS_API_KEY }}
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: node src/main.js --state state-branch/state.json --out _site
+
+      - name: Commit state
+        if: steps.generate.outputs.result == 'updated'
+        working-directory: state-branch
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add state.json
+          if git diff --cached --quiet; then
+            echo "state unchanged"
+          else
+            git commit -q -m "Update state ($(date -u +%Y-%m-%dT%H:%MZ))"
+            # actions/checkout が設定した認証情報はメインのチェックアウト側で使う
+            git -C "$GITHUB_WORKSPACE" push origin data
+          fi
+
+      - name: Upload Pages artifact
+        if: steps.generate.outputs.result == 'updated'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    # API 取得に失敗した場合 (result=fetch_failed) はデプロイしない = 前回公開したフィードがそのまま残る
+    if: needs.build.outputs.result == 'updated'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
