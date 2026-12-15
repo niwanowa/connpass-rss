@@ -1,0 +1,16 @@
+{
+  "name": "connpass-rss",
+  "version": "1.0.0",
+  "private": true,
+  "description": "connpass API v2 から都道府県別の新着イベント RSS を生成する",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "build": "node src/main.js",
+    "build:fixture": "node src/main.js --fixture test/fixtures/events-page1.json --state .local/state.json --out _site --site-url http://localhost:8000/"
+  },
+  "license": "MIT"
+}
