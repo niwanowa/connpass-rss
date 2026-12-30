@@ -1,6 +1,6 @@
 {
  "version": 1,
- "lastFetchedAt": "2026-12-30T19:39:47.264Z",
+ "lastFetchedAt": "2026-12-30T23:40:06.192Z",
  "events": [
   {
    "id": 417705,
@@ -256,7 +256,7 @@
    "address": "オンライン",
    "lat": null,
    "lon": null,
-   "accepted": 1,
+   "accepted": 2,
    "waiting": 0,
    "limit": 14,
    "hash_tag": "",
@@ -1075,7 +1075,7 @@
    "address": "",
    "lat": null,
    "lon": null,
-   "accepted": 18,
+   "accepted": 19,
    "waiting": 0,
    "limit": null,
    "hash_tag": "",
